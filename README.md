@@ -7,9 +7,11 @@ pantalla de inicio** que muestra, en **barras horizontales**, el estado de:
 - **RAM**
 - **Swap / zram** (útil en el T‑1000 por el tema de presión de memoria / lmkd)
 
-Cada barra muestra el **% usado** y los **GB libres de total**, y cambia de
-color: verde &lt; 75 %, naranja ≥ 75 %, rojo ≥ 90 %. Tocar el widget lo
-actualiza al instante; además se refresca solo cada 30 min.
+Estética **cyberpunk**: fondo **transparente**, tipografía monoespaciada con
+glow neón. Cada barra muestra el **% usado** y los **GB libres / total**, y
+cambia de color: **cyan** &lt; 75 %, **magenta** ≥ 75 %, **rojo neón** ≥ 90 %
+(detalle en violeta). Tocar el widget lo actualiza al instante; además se
+refresca solo cada 30 min.
 
 ## Por qué propia
 

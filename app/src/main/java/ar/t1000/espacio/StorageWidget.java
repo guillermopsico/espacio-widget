@@ -23,13 +23,20 @@ import java.io.FileReader;
 import java.util.Locale;
 
 /**
- * Widget de inicio: tres barras horizontales (almacenamiento interno, RAM y
- * swap/zram) con GB libres y % usado. Sin permisos especiales ni anuncios.
- * Tocar el widget lo actualiza al instante.
+ * Widget de inicio estilo cyberpunk: fondo transparente, tipografía
+ * monoespaciada con glow, colores neón (cyan / magenta / violeta). Tres barras
+ * horizontales (almacenamiento interno, RAM y swap/zram) con GB libres y %
+ * usado. Sin permisos especiales ni anuncios. Tocar el widget lo actualiza.
  */
 public class StorageWidget extends AppWidgetProvider {
 
     static final String ACTION_REFRESH = "ar.t1000.espacio.REFRESH";
+
+    // Paleta cyberpunk (neón)
+    private static final int CYAN    = Color.parseColor("#00E5FF");
+    private static final int MAGENTA = Color.parseColor("#FF2BD6");
+    private static final int VIOLET  = Color.parseColor("#B14BFF");
+    private static final int REDNEON = Color.parseColor("#FF1744");
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
@@ -107,33 +114,33 @@ public class StorageWidget extends AppWidgetProvider {
         }
     }
 
-    // ------------------- dibujo -------------------
+    // ------------------- dibujo (transparente + neón) -------------------
+
+    /** Paint neón: monoespaciado + glow del mismo color. */
+    private Paint neon(float size, int color, boolean bold) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setTextSize(size);
+        p.setTypeface(Typeface.create(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL));
+        p.setShadowLayer(9f, 0, 0, color); // resplandor
+        return p;
+    }
 
     private Bitmap draw(long[] st, long[] ra, long[] sw) {
         final int W = 600, H = 440;
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
+        // Fondo transparente: no se dibuja ninguna tarjeta.
 
-        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(Color.parseColor("#1C1C1E"));
-        c.drawRoundRect(new RectF(0, 0, W, H), 36, 36, bg);
+        c.drawText("// ESPACIO", 40, 56, neon(26, MAGENTA, true));
 
-        Paint head = new Paint(Paint.ANTI_ALIAS_FLAG);
-        head.setColor(Color.parseColor("#8E8E93"));
-        head.setTextSize(26);
-        head.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        c.drawText("ESPACIO", 40, 56, head);
-
-        float y = 104;
-        y = bar(c, "Almacenamiento", st[0], st[1], y, W);
+        float y = 108;
+        y = bar(c, "ALMACENAMIENTO", st[0], st[1], y, W);
         y = bar(c, "RAM", ra[0], ra[1], y, W);
         if (sw[1] > 0) {
-            bar(c, "Swap / zram", sw[0], sw[1], y, W);
+            bar(c, "SWAP / ZRAM", sw[0], sw[1], y, W);
         } else {
-            Paint none = new Paint(Paint.ANTI_ALIAS_FLAG);
-            none.setColor(Color.parseColor("#636366"));
-            none.setTextSize(26);
-            c.drawText("Swap / zram: no disponible", 40, y + 10, none);
+            c.drawText("SWAP / ZRAM: N/A", 40, y + 10, neon(26, VIOLET, false));
         }
         return bmp;
     }
@@ -145,41 +152,46 @@ public class StorageWidget extends AppWidgetProvider {
         if (frac < 0) frac = 0;
         if (frac > 1) frac = 1;
 
-        Paint lab = new Paint(Paint.ANTI_ALIAS_FLAG);
-        lab.setColor(Color.WHITE);
-        lab.setTextSize(28);
-        lab.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        c.drawText(label, left, y, lab);
+        int fc = fillColor(frac);
 
-        Paint pct = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pct.setColor(Color.parseColor("#8E8E93"));
-        pct.setTextSize(28);
+        c.drawText(label, left, y, neon(28, CYAN, true));
+
+        Paint pct = neon(28, fc, true);
         pct.setTextAlign(Paint.Align.RIGHT);
         c.drawText(Math.round(frac * 100) + "%", right, y, pct);
 
-        float top = y + 16, h = 28, bot = top + h;
+        float top = y + 16, h = 24, bot = top + h;
+
+        // Riel: contorno tenue translúcido (cyan)
         Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        track.setColor(Color.parseColor("#3A3A3C"));
-        c.drawRoundRect(new RectF(left, top, right, bot), 14, 14, track);
+        track.setStyle(Paint.Style.FILL);
+        track.setColor(Color.argb(45, 0, 229, 255));
+        c.drawRoundRect(new RectF(left, top, right, bot), 12, 12, track);
 
+        // Relleno neón con glow
         float fillRight = left + (right - left) * frac;
-        if (frac > 0 && fillRight < left + 28) fillRight = left + 28; // mínimo visible
+        if (frac > 0 && fillRight < left + 24) fillRight = left + 24;
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fill.setColor(colorFor(frac));
-        c.drawRoundRect(new RectF(left, top, fillRight, bot), 14, 14, fill);
+        fill.setColor(fc);
+        fill.setShadowLayer(14f, 0, 0, fc);
+        c.drawRoundRect(new RectF(left, top, fillRight, bot), 12, 12, fill);
 
-        Paint det = new Paint(Paint.ANTI_ALIAS_FLAG);
-        det.setColor(Color.parseColor("#AEAEB2"));
-        det.setTextSize(24);
-        c.drawText(gb(total - used) + " libres de " + gb(total), left, bot + 32, det);
+        // Borde fino del riel para que se lea sobre cualquier fondo
+        Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setStrokeWidth(2f);
+        edge.setColor(Color.argb(120, 0, 229, 255));
+        c.drawRoundRect(new RectF(left, top, right, bot), 12, 12, edge);
+
+        c.drawText(gb(total - used) + " LIBRES / " + gb(total), left, bot + 32, neon(24, VIOLET, false));
 
         return bot + 32 + 42;
     }
 
-    private int colorFor(float frac) {
-        if (frac >= 0.90f) return Color.parseColor("#FF453A"); // rojo
-        if (frac >= 0.75f) return Color.parseColor("#FF9F0A"); // naranja
-        return Color.parseColor("#30D158");                    // verde
+    private int fillColor(float frac) {
+        if (frac >= 0.90f) return REDNEON; // rojo neón
+        if (frac >= 0.75f) return MAGENTA; // magenta
+        return CYAN;                       // cyan
     }
 
     static String gb(long bytes) {
