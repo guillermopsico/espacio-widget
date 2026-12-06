@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Espacio</string>
+    <string name="widget_desc">Barras de almacenamiento, RAM y swap/zram</string>
+</resources>
