@@ -208,9 +208,9 @@ public class StorageWidget extends AppWidgetProvider {
 
         // --- Columna derecha: dos orbes esféricos (CPU y GPU) ---
         boolean fresh = cg[2] == 1;
-        float ox = 710, r = 84;
-        orb(c, ox, 140, r, "CPU", cg[0], fresh, CYAN);
-        orb(c, ox, 316, r, "GPU", cg[1], fresh, MAGENTA);
+        float ox = 710, r = 80;
+        orb(c, ox, 120, r, "CPU", cg[0], fresh, CYAN);
+        orb(c, ox, 330, r, "GPU", cg[1], fresh, MAGENTA);
 
         return bmp;
     }
