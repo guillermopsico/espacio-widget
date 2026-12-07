@@ -34,9 +34,11 @@ import java.util.Locale;
  *
  * El % de CPU/GPU no lo puede leer una app sin permisos (SELinux niega
  * /proc/stat y /sys/kernel/gpu/gpu_busy a untrusted_app): lo provee el daemon
- * espacio-stats por el bridge adb-local (uid shell), que escribe el valor en
- * getExternalFilesDir()/stats.txt — este dir la app lo lee sin permisos.
- * Si el archivo falta o está viejo, los orbes muestran "--" atenuado.
+ * espacio-stats por el bridge adb-local (uid shell). Como la app es debuggable,
+ * el daemon escribe con `run-as` en el dir INTERNO de la app
+ * (getFilesDir()/stats.txt), que la app siempre lee. Se usa el interno y no el
+ * externo porque untrusted_app no "ve" por FUSE un archivo que dejó el shell en
+ * getExternalFilesDir(). Si el archivo falta o está viejo: "--" atenuado.
  *
  * Sin anuncios ni red. Tocar el widget lo actualiza.
  */
@@ -132,14 +134,15 @@ public class StorageWidget extends AppWidgetProvider {
     }
 
     /**
-     * {cpu%, gpu%, fresh} leído de getExternalFilesDir()/stats.txt, que escribe
-     * el daemon espacio-stats. Formato: "cpu=NN gpu=NN gclk=NN ts=EPOCH".
-     * fresh=1 si ts es reciente; si no hay archivo o está viejo, fresh=0.
+     * {cpu%, gpu%, fresh} leído de getFilesDir()/stats.txt (dir interno), que
+     * escribe el daemon espacio-stats con run-as. Formato:
+     * "cpu=NN gpu=NN gclk=NN ts=EPOCH". fresh=1 si ts es reciente; si no hay
+     * archivo o está viejo, fresh=0.
      */
     private int[] cpuGpu(Context ctx) {
         int cpu = 0, gpu = 0, fresh = 0;
         try {
-            File dir = ctx.getExternalFilesDir(null);
+            File dir = ctx.getFilesDir();
             if (dir != null) {
                 File f = new File(dir, "stats.txt");
                 if (f.exists()) {
@@ -257,74 +260,85 @@ public class StorageWidget extends AppWidgetProvider {
     }
 
     /**
-     * Orbe esférico cyberpunk: esfera 3D con degradé radial, anillo de progreso
-     * neón con glow, brillo especular arriba-izquierda, % grande al centro y
-     * etiqueta abajo. pct 0..100; si !fresh, se dibuja atenuado y muestra "--".
+     * Orbe esférico cyberpunk en la paleta neón (misma que las barras): esfera
+     * que BRILLA en su color (cyan/magenta/rojo según el %), con halo exterior,
+     * degradé radial en-tono (no cromado gris), anillo de progreso neón con glow,
+     * un reflejo especular chico y el % al centro. pct 0..100; si !fresh, se
+     * dibuja atenuado y muestra "--".
      */
     private void orb(Canvas c, float cx, float cy, float r, String label, int pct, boolean fresh) {
         int col = fresh ? fillColor(pct / 100f) : DIM;
         RectF box = new RectF(cx - r, cy - r, cx + r, cy + r);
 
-        // 1) Anillo de fondo (track) tenue
+        // 1) Halo exterior: hace que la esfera "emita" luz neón
+        if (fresh) {
+            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+            halo.setColor(col);
+            halo.setShadowLayer(26f, 0, 0, col);
+            c.drawCircle(cx, cy, r - 15, halo);
+        }
+
+        // 2) Anillo de fondo (track) tenue en el mismo tono
         Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
         track.setStyle(Paint.Style.STROKE);
         track.setStrokeWidth(12f);
-        track.setColor(Color.argb(55, Color.red(col), Color.green(col), Color.blue(col)));
+        track.setColor(Color.argb(60, Color.red(col), Color.green(col), Color.blue(col)));
         c.drawArc(box, 0, 360, false, track);
 
-        // 2) Cuerpo esférico: degradé radial (brillo arriba-izq → color → borde oscuro)
+        // 3) Cuerpo esférico: degradé radial EN-TONO (reflejo claro → color → tono
+        //    profundo del mismo color). Sin blanco dominante: la esfera queda neón.
         Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
         body.setShader(new RadialGradient(
-                cx - r * 0.30f, cy - r * 0.35f, r * 1.35f,
-                new int[]{lighten(col), col, darken(col)},
-                new float[]{0f, 0.55f, 1f},
+                cx - r * 0.28f, cy - r * 0.33f, r * 1.25f,
+                new int[]{lighten(col), col, deepen(col)},
+                new float[]{0f, 0.45f, 1f},
                 Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, r - 14, body);
+        c.drawCircle(cx, cy, r - 15, body);
 
-        // 3) Arco de progreso neón con glow (desde arriba, horario)
+        // 4) Arco de progreso neón con glow (desde arriba, horario)
         Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
         arc.setStyle(Paint.Style.STROKE);
-        arc.setStrokeWidth(12f);
+        arc.setStrokeWidth(13f);
         arc.setStrokeCap(Paint.Cap.ROUND);
         arc.setColor(col);
-        if (fresh) arc.setShadowLayer(14f, 0, 0, col);
+        if (fresh) arc.setShadowLayer(16f, 0, 0, col);
         c.drawArc(box, -90, 360f * pct / 100f, false, arc);
 
-        // 4) Brillo especular (gloss) arriba-izquierda
+        // 5) Reflejo especular chico arriba-izquierda (sutil, no lava el color)
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
         gloss.setShader(new RadialGradient(
-                cx - r * 0.35f, cy - r * 0.42f, r * 0.95f,
-                new int[]{Color.argb(fresh ? 150 : 70, 255, 255, 255), Color.argb(0, 255, 255, 255)},
+                cx - r * 0.34f, cy - r * 0.40f, r * 0.55f,
+                new int[]{Color.argb(fresh ? 95 : 45, 255, 255, 255), Color.argb(0, 255, 255, 255)},
                 null,
                 Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, r - 14, gloss);
+        c.drawCircle(cx - r * 0.20f, cy - r * 0.22f, r * 0.5f, gloss);
 
-        // 5) % grande al centro
+        // 6) % grande al centro (blanco con glow del color neón = legible y neón)
         Paint num = neon(46, Color.WHITE, true);
         num.setTextAlign(Paint.Align.CENTER);
-        num.setShadowLayer(10f, 0, 0, col);
+        num.setShadowLayer(12f, 0, 0, col);
         c.drawText(fresh ? pct + "%" : "--", cx, cy + 16, num);
 
-        // 6) Etiqueta debajo del orbe
+        // 7) Etiqueta debajo del orbe, en el color neón
         Paint lab = neon(26, col, true);
         lab.setTextAlign(Paint.Align.CENTER);
         c.drawText(label, cx, cy + r + 36, lab);
     }
 
-    /** Aclara un color (hacia blanco) para el reflejo superior de la esfera. */
+    /** Aclara un color hacia su reflejo (tono claro del mismo color). */
     private int lighten(int col) {
         return Color.rgb(
-                Math.min(255, Color.red(col) + 95),
-                Math.min(255, Color.green(col) + 95),
-                Math.min(255, Color.blue(col) + 95));
+                Math.min(255, Color.red(col) + 110),
+                Math.min(255, Color.green(col) + 110),
+                Math.min(255, Color.blue(col) + 110));
     }
 
-    /** Oscurece un color para el borde inferior de la esfera. */
-    private int darken(int col) {
+    /** Tono profundo del mismo color (para el borde de la esfera, sin volverse gris). */
+    private int deepen(int col) {
         return Color.rgb(
-                Color.red(col) * 35 / 100,
-                Color.green(col) * 35 / 100,
-                Color.blue(col) * 35 / 100);
+                Color.red(col) * 42 / 100,
+                Color.green(col) * 42 / 100,
+                Color.blue(col) * 42 / 100);
     }
 
     private int fillColor(float frac) {
