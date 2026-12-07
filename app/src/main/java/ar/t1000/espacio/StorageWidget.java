@@ -11,9 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Environment;
@@ -211,8 +209,8 @@ public class StorageWidget extends AppWidgetProvider {
         // --- Columna derecha: dos orbes esféricos (CPU y GPU) ---
         boolean fresh = cg[2] == 1;
         float ox = 710, r = 84;
-        orb(c, ox, 140, r, "CPU", cg[0], fresh, MAGENTA);
-        orb(c, ox, 316, r, "GPU", cg[1], fresh, VIOLET);
+        orb(c, ox, 140, r, "CPU", cg[0], fresh, CYAN);
+        orb(c, ox, 316, r, "GPU", cg[1], fresh, MAGENTA);
 
         return bmp;
     }
@@ -260,81 +258,51 @@ public class StorageWidget extends AppWidgetProvider {
     }
 
     /**
-     * Orbe esférico cyberpunk en la paleta neón (misma que las barras): esfera
-     * que BRILLA en su color (cyan/magenta/rojo según el %), con halo exterior,
-     * degradé radial en-tono (no cromado gris), anillo de progreso neón con glow,
-     * un reflejo especular chico y el % al centro. pct 0..100; si !fresh, se
-     * dibuja atenuado y muestra "--".
+     * Orbe tipo anillo/gauge cyberpunk: centro oscuro translúcido en el tono,
+     * anillo de fondo tenue y un arco de progreso neón grueso con glow. La
+     * etiqueta (CPU/GPU) y el % van centrados DENTRO. baseColor fija el color
+     * (CPU cyan, GPU magenta). pct 0..100; si !fresh, atenuado y muestra "--".
      */
     private void orb(Canvas c, float cx, float cy, float r, String label, int pct, boolean fresh, int baseColor) {
         int col = fresh ? baseColor : DIM;
         RectF box = new RectF(cx - r, cy - r, cx + r, cy + r);
 
-        // 1) Halo exterior: hace que la esfera "emita" luz neón
-        if (fresh) {
-            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-            halo.setColor(col);
-            halo.setShadowLayer(26f, 0, 0, col);
-            c.drawCircle(cx, cy, r - 15, halo);
-        }
+        // 1) Centro oscuro translúcido (tono profundo del color)
+        int d = deepen(col);
+        Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+        core.setColor(Color.argb(fresh ? 95 : 55, Color.red(d), Color.green(d), Color.blue(d)));
+        c.drawCircle(cx, cy, r - 18, core);
 
-        // 2) Anillo de fondo (track) tenue en el mismo tono
+        // 2) Anillo de fondo (track) tenue
         Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
         track.setStyle(Paint.Style.STROKE);
-        track.setStrokeWidth(12f);
-        track.setColor(Color.argb(60, Color.red(col), Color.green(col), Color.blue(col)));
+        track.setStrokeWidth(16f);
+        track.setColor(Color.argb(55, Color.red(col), Color.green(col), Color.blue(col)));
         c.drawArc(box, 0, 360, false, track);
 
-        // 3) Cuerpo esférico: degradé radial EN-TONO (reflejo claro → color → tono
-        //    profundo del mismo color). Sin blanco dominante: la esfera queda neón.
-        Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
-        body.setShader(new RadialGradient(
-                cx - r * 0.28f, cy - r * 0.33f, r * 1.25f,
-                new int[]{lighten(col), col, deepen(col)},
-                new float[]{0f, 0.45f, 1f},
-                Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, r - 15, body);
-
-        // 4) Arco de progreso neón con glow (desde arriba, horario)
+        // 3) Arco de progreso neón grueso con glow (desde arriba, horario)
         Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
         arc.setStyle(Paint.Style.STROKE);
-        arc.setStrokeWidth(13f);
+        arc.setStrokeWidth(18f);
         arc.setStrokeCap(Paint.Cap.ROUND);
         arc.setColor(col);
         if (fresh) arc.setShadowLayer(16f, 0, 0, col);
         c.drawArc(box, -90, 360f * pct / 100f, false, arc);
 
-        // 5) Reflejo especular chico arriba-izquierda (sutil, no lava el color)
-        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new RadialGradient(
-                cx - r * 0.34f, cy - r * 0.40f, r * 0.55f,
-                new int[]{Color.argb(fresh ? 95 : 45, 255, 255, 255), Color.argb(0, 255, 255, 255)},
-                null,
-                Shader.TileMode.CLAMP));
-        c.drawCircle(cx - r * 0.20f, cy - r * 0.22f, r * 0.5f, gloss);
-
-        // 6) Etiqueta (CPU/GPU) chica, centrada DENTRO del orbe, arriba del número
+        // 4) Etiqueta (CPU/GPU) centrada DENTRO del orbe, arriba del número
         Paint lab = neon(26, Color.WHITE, true);
         lab.setTextAlign(Paint.Align.CENTER);
         lab.setShadowLayer(10f, 0, 0, col);
         c.drawText(label, cx, cy - 16, lab);
 
-        // 7) % grande, centrado DENTRO del orbe, debajo de la etiqueta
+        // 5) % grande, centrado DENTRO del orbe, debajo de la etiqueta
         Paint num = neon(44, Color.WHITE, true);
         num.setTextAlign(Paint.Align.CENTER);
         num.setShadowLayer(12f, 0, 0, col);
         c.drawText(fresh ? pct + "%" : "--", cx, cy + 30, num);
     }
 
-    /** Aclara un color hacia su reflejo (tono claro del mismo color). */
-    private int lighten(int col) {
-        return Color.rgb(
-                Math.min(255, Color.red(col) + 110),
-                Math.min(255, Color.green(col) + 110),
-                Math.min(255, Color.blue(col) + 110));
-    }
-
-    /** Tono profundo del mismo color (para el borde de la esfera, sin volverse gris). */
+    /** Tono profundo del mismo color (centro del anillo, sin volverse gris). */
     private int deepen(int col) {
         return Color.rgb(
                 Color.red(col) * 42 / 100,
