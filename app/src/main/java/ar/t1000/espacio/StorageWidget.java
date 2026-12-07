@@ -210,9 +210,9 @@ public class StorageWidget extends AppWidgetProvider {
 
         // --- Columna derecha: dos orbes esféricos (CPU y GPU) ---
         boolean fresh = cg[2] == 1;
-        float ox = 710, r = 82;
-        orb(c, ox, 142, r, "CPU", cg[0], fresh);
-        orb(c, ox, 320, r, "GPU", cg[1], fresh);
+        float ox = 710, r = 84;
+        orb(c, ox, 140, r, "CPU", cg[0], fresh, MAGENTA);
+        orb(c, ox, 316, r, "GPU", cg[1], fresh, VIOLET);
 
         return bmp;
     }
@@ -266,8 +266,8 @@ public class StorageWidget extends AppWidgetProvider {
      * un reflejo especular chico y el % al centro. pct 0..100; si !fresh, se
      * dibuja atenuado y muestra "--".
      */
-    private void orb(Canvas c, float cx, float cy, float r, String label, int pct, boolean fresh) {
-        int col = fresh ? fillColor(pct / 100f) : DIM;
+    private void orb(Canvas c, float cx, float cy, float r, String label, int pct, boolean fresh, int baseColor) {
+        int col = fresh ? baseColor : DIM;
         RectF box = new RectF(cx - r, cy - r, cx + r, cy + r);
 
         // 1) Halo exterior: hace que la esfera "emita" luz neón
@@ -313,16 +313,17 @@ public class StorageWidget extends AppWidgetProvider {
                 Shader.TileMode.CLAMP));
         c.drawCircle(cx - r * 0.20f, cy - r * 0.22f, r * 0.5f, gloss);
 
-        // 6) % grande al centro (blanco con glow del color neón = legible y neón)
-        Paint num = neon(46, Color.WHITE, true);
+        // 6) Etiqueta (CPU/GPU) chica, centrada DENTRO del orbe, arriba del número
+        Paint lab = neon(26, Color.WHITE, true);
+        lab.setTextAlign(Paint.Align.CENTER);
+        lab.setShadowLayer(10f, 0, 0, col);
+        c.drawText(label, cx, cy - 16, lab);
+
+        // 7) % grande, centrado DENTRO del orbe, debajo de la etiqueta
+        Paint num = neon(44, Color.WHITE, true);
         num.setTextAlign(Paint.Align.CENTER);
         num.setShadowLayer(12f, 0, 0, col);
-        c.drawText(fresh ? pct + "%" : "--", cx, cy + 16, num);
-
-        // 7) Etiqueta debajo del orbe, en el color neón
-        Paint lab = neon(26, col, true);
-        lab.setTextAlign(Paint.Align.CENTER);
-        c.drawText(label, cx, cy + r + 36, lab);
+        c.drawText(fresh ? pct + "%" : "--", cx, cy + 30, num);
     }
 
     /** Aclara un color hacia su reflejo (tono claro del mismo color). */
