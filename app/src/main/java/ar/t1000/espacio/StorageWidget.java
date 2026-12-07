@@ -11,7 +11,9 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Environment;
@@ -19,14 +21,24 @@ import android.os.StatFs;
 import android.widget.RemoteViews;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileReader;
 import java.util.Locale;
 
 /**
  * Widget de inicio estilo cyberpunk: fondo transparente, tipografía
- * monoespaciada con glow, colores neón (cyan / magenta / violeta). Tres barras
- * horizontales (almacenamiento interno, RAM y swap/zram) con GB libres y %
- * usado. Sin permisos especiales ni anuncios. Tocar el widget lo actualiza.
+ * monoespaciada con glow, colores neón (cyan / magenta / violeta).
+ *
+ * Izquierda: tres barras horizontales (almacenamiento interno, RAM, swap/zram).
+ * Derecha : dos orbes esféricos (CPU y GPU) con % de uso real.
+ *
+ * El % de CPU/GPU no lo puede leer una app sin permisos (SELinux niega
+ * /proc/stat y /sys/kernel/gpu/gpu_busy a untrusted_app): lo provee el daemon
+ * espacio-stats por el bridge adb-local (uid shell), que escribe el valor en
+ * getExternalFilesDir()/stats.txt — este dir la app lo lee sin permisos.
+ * Si el archivo falta o está viejo, los orbes muestran "--" atenuado.
+ *
+ * Sin anuncios ni red. Tocar el widget lo actualiza.
  */
 public class StorageWidget extends AppWidgetProvider {
 
@@ -37,6 +49,10 @@ public class StorageWidget extends AppWidgetProvider {
     private static final int MAGENTA = Color.parseColor("#FF2BD6");
     private static final int VIOLET  = Color.parseColor("#B14BFF");
     private static final int REDNEON = Color.parseColor("#FF1744");
+    private static final int DIM     = Color.argb(150, 120, 120, 140);
+
+    // stats.txt se considera fresco si tiene menos de este tiempo (seg)
+    private static final long STALE_S = 90;
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
@@ -57,8 +73,9 @@ public class StorageWidget extends AppWidgetProvider {
         long[] st = storage();
         long[] ra = ram(ctx);
         long[] sw = swap();
+        int[]  cg = cpuGpu(ctx); // {cpu%, gpu%, fresh(1/0)}
 
-        Bitmap bmp = draw(st, ra, sw);
+        Bitmap bmp = draw(st, ra, sw, cg);
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget);
         rv.setImageViewBitmap(R.id.img, bmp);
@@ -114,6 +131,49 @@ public class StorageWidget extends AppWidgetProvider {
         }
     }
 
+    /**
+     * {cpu%, gpu%, fresh} leído de getExternalFilesDir()/stats.txt, que escribe
+     * el daemon espacio-stats. Formato: "cpu=NN gpu=NN gclk=NN ts=EPOCH".
+     * fresh=1 si ts es reciente; si no hay archivo o está viejo, fresh=0.
+     */
+    private int[] cpuGpu(Context ctx) {
+        int cpu = 0, gpu = 0, fresh = 0;
+        try {
+            File dir = ctx.getExternalFilesDir(null);
+            if (dir != null) {
+                File f = new File(dir, "stats.txt");
+                if (f.exists()) {
+                    String line;
+                    try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                        line = br.readLine();
+                    }
+                    if (line != null) {
+                        long ts = 0;
+                        for (String tok : line.trim().split("\\s+")) {
+                            int eq = tok.indexOf('=');
+                            if (eq < 0) continue;
+                            String k = tok.substring(0, eq), v = tok.substring(eq + 1);
+                            try {
+                                if ("cpu".equals(k)) cpu = clamp(Integer.parseInt(v));
+                                else if ("gpu".equals(k)) gpu = clamp(Integer.parseInt(v));
+                                else if ("ts".equals(k)) ts = Long.parseLong(v);
+                            } catch (NumberFormatException ignored) {
+                            }
+                        }
+                        long age = System.currentTimeMillis() / 1000L - ts;
+                        if (ts > 0 && age >= 0 && age <= STALE_S) fresh = 1;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return new int[]{cpu, gpu, fresh};
+    }
+
+    private int clamp(int v) {
+        return v < 0 ? 0 : (v > 100 ? 100 : v);
+    }
+
     // ------------------- dibujo (transparente + neón) -------------------
 
     /** Paint neón: monoespaciado + glow del mismo color. */
@@ -126,28 +186,36 @@ public class StorageWidget extends AppWidgetProvider {
         return p;
     }
 
-    private Bitmap draw(long[] st, long[] ra, long[] sw) {
-        final int W = 600, H = 440;
+    private Bitmap draw(long[] st, long[] ra, long[] sw, int[] cg) {
+        final int W = 860, H = 430;
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         // Fondo transparente: no se dibuja ninguna tarjeta.
 
-        c.drawText("// ESPACIO", 40, 56, neon(26, MAGENTA, true));
+        // --- Columna izquierda: título + 3 barras ---
+        final float barLeft = 40, barRight = 548;
+        c.drawText("// ESPACIO", barLeft, 56, neon(26, MAGENTA, true));
 
         float y = 108;
-        y = bar(c, "ALMACENAMIENTO", st[0], st[1], y, W);
-        y = bar(c, "RAM", ra[0], ra[1], y, W);
+        y = bar(c, "ALMACENAMIENTO", st[0], st[1], y, barLeft, barRight);
+        y = bar(c, "RAM", ra[0], ra[1], y, barLeft, barRight);
         if (sw[1] > 0) {
-            bar(c, "SWAP / ZRAM", sw[0], sw[1], y, W);
+            bar(c, "SWAP / ZRAM", sw[0], sw[1], y, barLeft, barRight);
         } else {
-            c.drawText("SWAP / ZRAM: N/A", 40, y + 10, neon(26, VIOLET, false));
+            c.drawText("SWAP / ZRAM: N/A", barLeft, y + 10, neon(26, VIOLET, false));
         }
+
+        // --- Columna derecha: dos orbes esféricos (CPU y GPU) ---
+        boolean fresh = cg[2] == 1;
+        float ox = 710, r = 82;
+        orb(c, ox, 142, r, "CPU", cg[0], fresh);
+        orb(c, ox, 320, r, "GPU", cg[1], fresh);
+
         return bmp;
     }
 
     /** Dibuja una barra y devuelve la Y donde sigue la próxima. */
-    private float bar(Canvas c, String label, long used, long total, float y, int W) {
-        final float left = 40, right = W - 40;
+    private float bar(Canvas c, String label, long used, long total, float y, float left, float right) {
         float frac = total > 0 ? (float) used / total : 0f;
         if (frac < 0) frac = 0;
         if (frac > 1) frac = 1;
@@ -186,6 +254,77 @@ public class StorageWidget extends AppWidgetProvider {
         c.drawText(gb(total - used) + " LIBRES / " + gb(total), left, bot + 32, neon(24, VIOLET, false));
 
         return bot + 32 + 42;
+    }
+
+    /**
+     * Orbe esférico cyberpunk: esfera 3D con degradé radial, anillo de progreso
+     * neón con glow, brillo especular arriba-izquierda, % grande al centro y
+     * etiqueta abajo. pct 0..100; si !fresh, se dibuja atenuado y muestra "--".
+     */
+    private void orb(Canvas c, float cx, float cy, float r, String label, int pct, boolean fresh) {
+        int col = fresh ? fillColor(pct / 100f) : DIM;
+        RectF box = new RectF(cx - r, cy - r, cx + r, cy + r);
+
+        // 1) Anillo de fondo (track) tenue
+        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        track.setStyle(Paint.Style.STROKE);
+        track.setStrokeWidth(12f);
+        track.setColor(Color.argb(55, Color.red(col), Color.green(col), Color.blue(col)));
+        c.drawArc(box, 0, 360, false, track);
+
+        // 2) Cuerpo esférico: degradé radial (brillo arriba-izq → color → borde oscuro)
+        Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
+        body.setShader(new RadialGradient(
+                cx - r * 0.30f, cy - r * 0.35f, r * 1.35f,
+                new int[]{lighten(col), col, darken(col)},
+                new float[]{0f, 0.55f, 1f},
+                Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r - 14, body);
+
+        // 3) Arco de progreso neón con glow (desde arriba, horario)
+        Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+        arc.setStyle(Paint.Style.STROKE);
+        arc.setStrokeWidth(12f);
+        arc.setStrokeCap(Paint.Cap.ROUND);
+        arc.setColor(col);
+        if (fresh) arc.setShadowLayer(14f, 0, 0, col);
+        c.drawArc(box, -90, 360f * pct / 100f, false, arc);
+
+        // 4) Brillo especular (gloss) arriba-izquierda
+        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        gloss.setShader(new RadialGradient(
+                cx - r * 0.35f, cy - r * 0.42f, r * 0.95f,
+                new int[]{Color.argb(fresh ? 150 : 70, 255, 255, 255), Color.argb(0, 255, 255, 255)},
+                null,
+                Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r - 14, gloss);
+
+        // 5) % grande al centro
+        Paint num = neon(46, Color.WHITE, true);
+        num.setTextAlign(Paint.Align.CENTER);
+        num.setShadowLayer(10f, 0, 0, col);
+        c.drawText(fresh ? pct + "%" : "--", cx, cy + 16, num);
+
+        // 6) Etiqueta debajo del orbe
+        Paint lab = neon(26, col, true);
+        lab.setTextAlign(Paint.Align.CENTER);
+        c.drawText(label, cx, cy + r + 36, lab);
+    }
+
+    /** Aclara un color (hacia blanco) para el reflejo superior de la esfera. */
+    private int lighten(int col) {
+        return Color.rgb(
+                Math.min(255, Color.red(col) + 95),
+                Math.min(255, Color.green(col) + 95),
+                Math.min(255, Color.blue(col) + 95));
+    }
+
+    /** Oscurece un color para el borde inferior de la esfera. */
+    private int darken(int col) {
+        return Color.rgb(
+                Color.red(col) * 35 / 100,
+                Color.green(col) * 35 / 100,
+                Color.blue(col) * 35 / 100);
     }
 
     private int fillColor(float frac) {
