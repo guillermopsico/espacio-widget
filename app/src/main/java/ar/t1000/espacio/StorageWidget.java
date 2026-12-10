@@ -47,7 +47,7 @@ public class StorageWidget extends AppWidgetProvider {
     // Paleta cyberpunk (neón)
     private static final int CYAN    = Color.parseColor("#00E5FF");
     private static final int MAGENTA = Color.parseColor("#FF2BD6");
-    private static final int VIOLET  = Color.parseColor("#B14BFF");
+    private static final int VIOLET  = Color.parseColor("#FF2BD6"); // antes #B14BFF; el violeta se leia mal sobre fondo oscuro -> magenta (2026-12-10)
     private static final int REDNEON = Color.parseColor("#FF1744");
     private static final int DIM     = Color.argb(150, 120, 120, 140);
 
