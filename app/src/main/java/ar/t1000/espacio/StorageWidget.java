@@ -197,13 +197,13 @@ public class StorageWidget extends AppWidgetProvider {
         final float barLeft = 40, barRight = 548;
         c.drawText("// ESPACIO", barLeft, 56, neon(26, MAGENTA, true));
 
-        float y = 108;
+        float y = 100;
         y = bar(c, "ALMACENAMIENTO", st[0], st[1], y, barLeft, barRight);
         y = bar(c, "RAM", ra[0], ra[1], y, barLeft, barRight);
         if (sw[1] > 0) {
             bar(c, "SWAP / ZRAM", sw[0], sw[1], y, barLeft, barRight);
         } else {
-            c.drawText("SWAP / ZRAM: N/A", barLeft, y + 10, neon(26, VIOLET, false));
+            c.drawText("SWAP / ZRAM: N/A", barLeft, y + 10, neon(30, VIOLET, false));
         }
 
         // --- Columna derecha: dos orbes esféricos (CPU y GPU) ---
@@ -223,13 +223,13 @@ public class StorageWidget extends AppWidgetProvider {
 
         int fc = fillColor(frac);
 
-        c.drawText(label, left, y, neon(28, CYAN, true));
+        c.drawText(label, left, y, neon(36, CYAN, true));
 
-        Paint pct = neon(28, fc, true);
+        Paint pct = neon(36, fc, true);
         pct.setTextAlign(Paint.Align.RIGHT);
         c.drawText(Math.round(frac * 100) + "%", right, y, pct);
 
-        float top = y + 16, h = 24, bot = top + h;
+        float top = y + 18, h = 24, bot = top + h;
 
         // Riel: contorno tenue translúcido (cyan)
         Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -252,9 +252,9 @@ public class StorageWidget extends AppWidgetProvider {
         edge.setColor(Color.argb(120, 0, 229, 255));
         c.drawRoundRect(new RectF(left, top, right, bot), 12, 12, edge);
 
-        c.drawText(gb(total - used) + " LIBRES / " + gb(total), left, bot + 32, neon(24, VIOLET, false));
+        c.drawText(gb(total - used) + " LIBRES / " + gb(total), left, bot + 34, neon(30, VIOLET, false));
 
-        return bot + 32 + 42;
+        return bot + 34 + 36;
     }
 
     /**
